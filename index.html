@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>直交する2つの平面波の重ね合わせ(3D)</title>
+<style>
+:root{--ink:#1d2733;--sub:#5a6675;--line:#d5dbe2;--bg:#eef1f4;--a:#c8402f;--b:#2563b8;--s:#1f7a55}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Hiragino Sans","Noto Sans JP","Yu Gothic",Meiryo,sans-serif}
+#app{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100vh;height:100dvh}
+#stage{position:relative;min-height:0;overflow:hidden;touch-action:none;cursor:grab}
+#stage:active{cursor:grabbing}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%}
+#ov{pointer-events:none}
+#clock{position:absolute;left:16px;top:12px;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;pointer-events:none}
+#hint{position:absolute;left:16px;bottom:10px;font-size:12px;color:var(--sub);pointer-events:none}
+#panel{background:#fff;border-left:1px solid var(--line);padding:16px 18px;overflow-y:auto}
+h1{font-size:17px;line-height:1.4;margin:0 0 12px}
+h2{font-size:13px;margin:18px 0 6px;color:var(--sub)}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+button{flex:1 1 auto;min-height:36px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;color:inherit;font:inherit;font-size:14px;cursor:pointer;white-space:nowrap}
+button:hover{background:#f3f5f7}
+button[aria-pressed=true],#play{background:var(--ink);border-color:var(--ink);color:#fff}
+#play{flex-basis:100%;min-height:42px;font-weight:700}
+:focus-visible{outline:3px solid #f0a020;outline-offset:1px}
+label.sl{display:grid;grid-template-columns:92px 1fr 66px;gap:8px;align-items:center;font-size:14px;min-height:32px}
+label.sl output{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--ink)}
+label.ck{display:flex;gap:8px;align-items:center;font-size:14px;min-height:30px}
+#graph{width:100%;height:170px;display:block}
+.eq{margin:2px 0;font-size:14px}
+.a{color:var(--a)}.b{color:var(--b)}.s{color:var(--s)}
+.eq b{display:inline-block;min-width:4em}
+#vals{font-size:14px;font-variant-numeric:tabular-nums;margin:4px 0}
+#period{font-size:13px;color:var(--sub);margin:2px 0}
+@media(max-width:820px){#app{display:block;height:auto}#stage{height:58vh}#panel{border-left:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="stage"><canvas id="gl"></canvas><canvas id="ov"></canvas>
+  <div id="clock"></div><div id="hint">ドラッグ:回転 ホイール:拡大・縮小</div></div>
+<div id="panel">
+  <h1>直交する2つの平面波の重ね合わせ</h1>
+  <div class="row">
+    <button id="play">▶ 再生</button>
+    <button id="reset">時刻 0 に戻す</button>
+    <button id="back">−T/8</button><button id="fwd">+T/8</button>
+  </div>
+  <h2>表示する波</h2>
+  <div class="row" id="modes">
+    <button data-m="0">波A</button><button data-m="1">波B</button><button data-m="2">合成波</button><button data-m="3">3つを比較</button>
+  </div>
+  <h2>視点</h2>
+  <div class="row" id="views">
+    <button data-v="30,32">斜め</button><button data-v="0,89.9">真上</button><button data-v="0,4">x軸を横に</button><button data-v="90,4">y軸を横に</button>
+  </div>
+  <h2>補助線</h2>
+  <label class="ck"><input type="checkbox" id="fronts">山の線(実線)と谷の線(破線)</label>
+  <label class="ck"><input type="checkbox" id="nodes">合成波の節の線(常に変位 0・黄色)</label>
+  <h2>波A・波B 共通の値</h2>
+  <label class="sl">波長 λ<input type="range" id="lam" min="2" max="8" step="0.5" value="4"><output></output></label>
+  <label class="sl">振幅 A<input type="range" id="amp" min="0.2" max="1.2" step="0.1" value="0.8"><output></output></label>
+  <label class="sl">速さ v<input type="range" id="vel" min="0.5" max="4" step="0.5" value="1"><output></output></label>
+  <p id="period"></p>
+  <h2>観測点 P の変位の時間変化</h2>
+  <canvas id="graph" role="img" aria-label="観測点Pにおける波A、波B、合成波の変位と時刻のグラフ"></canvas>
+  <p id="vals"></p>
+  <label class="sl">P の x 座標<input type="range" id="px" min="-8" max="8" step="0.5" value="0"><output></output></label>
+  <label class="sl">P の y 座標<input type="range" id="py" min="-8" max="8" step="0.5" value="0"><output></output></label>
+  <h2>波の式</h2>
+  <p class="eq a"><b>波A</b>z = A sin 2π(t/T − x/λ)</p>
+  <p class="eq b"><b>波B</b>z = A sin 2π(t/T + y/λ)</p>
+  <p class="eq s"><b>合成波</b>z = z<sub>A</sub> + z<sub>B</sub></p>
+</div>
+</div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), TAU=2*Math.PI, L=8, N=200;
+const COL=['#c8402f','#2563b8','#1f7a55'], NAME=['波A','波B','合成波'];
+// phase は t/T。λやvを変えても波形が飛ばないよう、時刻ではなく位相で保持する
+const S={phase:0,playing:false,mode:2,az:30,el:32,zoom:1,lam:4,amp:.8,vel:1,px:0,py:0,fronts:false,nodes:false};
+const period=()=>S.lam/S.vel;
+const zA=(x,y,p=S.phase)=>S.amp*Math.sin(TAU*(p-x/S.lam));   // +x 向き
+const zB=(x,y,p=S.phase)=>S.amp*Math.sin(TAU*(p+y/S.lam));   // −y 向き
+const zOf=(k,x,y,p)=>k===0?zA(x,y,p):k===1?zB(x,y,p):zA(x,y,p)+zB(x,y,p);
+
+/* ---------- WebGL ---------- */
+const stage=$('stage'),glc=$('gl'),ov=$('ov'),o=ov.getContext('2d');
+const gl=glc.getContext('webgl2',{antialias:true});
+let U;
+if(gl) initGL(); else $('hint').textContent='このブラウザではWebGL2が使えないため、3D表示ができません。';
+function initGL(){
+  const vs=`#version 300 es
+  precision highp float;
+  in vec2 p; uniform mat4 M; uniform float ph,lam,amp; uniform vec2 w;
+  out vec2 q; out vec3 n; out float h;
+  void main(){
+    float k=6.2831853/lam, a=6.2831853*ph-k*p.x, b=6.2831853*ph+k*p.y;
+    float z=amp*(w.x*sin(a)+w.y*sin(b));
+    n=vec3(amp*k*w.x*cos(a), -amp*k*w.y*cos(b), 1.);
+    h=z/(amp*(w.x+w.y)); q=p; gl_Position=M*vec4(p,z,1.);
+  }`;
+  const fs=`#version 300 es
+  precision highp float;
+  in vec2 q; in vec3 n; in float h; out vec4 c;
+  uniform vec3 col; uniform float ph,lam; uniform vec2 w; uniform bool fronts,nodes;
+  // u が整数になる線を太さ px で描く
+  float ln(float u,float px){float d=abs(fract(u+.5)-.5)/max(fwidth(u),1e-5);return 1.-smoothstep(px*.5-.5,px*.5+.5,d);}
+  void main(){
+    vec3 b=h>0.?mix(col,vec3(1.),h*.72):mix(col,col*.28,-h);
+    vec3 nn=normalize(n);
+    float li=.72+.36*max(dot(nn,normalize(vec3(-.5,-.35,.8))),0.);
+    b*=li;
+    b=mix(b,vec3(0.),.16*max(ln(q.x,1.),ln(q.y,1.)));
+    float ax=max(1.-smoothstep(.5,1.5,abs(q.x)/fwidth(q.x)),1.-smoothstep(.5,1.5,abs(q.y)/fwidth(q.y)));
+    b=mix(b,vec3(0.),.6*ax);
+    if(fronts){
+      float a=ph-q.x/lam, d=ph+q.y/lam;
+      float da=step(.45,fract(q.y*1.5)), db=step(.45,fract(q.x*1.5));
+      b=mix(b,vec3(.55,.06,.02),w.x*max(ln(a-.25,3.),da*ln(a-.75,3.)));
+      b=mix(b,vec3(.02,.13,.5),w.y*max(ln(d-.25,3.),db*ln(d-.75,3.)));
+    }
+    if(nodes&&w.x*w.y>0.) b=mix(b,vec3(1.,.82,.1),ln((q.x+q.y)/lam-.5,4.));
+    c=vec4(b,1.);
+  }`;
+  const pr=gl.createProgram();
+  for(const [t,s] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
+    const sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);
+    if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(sh));
+    gl.attachShader(pr,sh);
+  }
+  gl.linkProgram(pr);gl.useProgram(pr);
+  U={};for(const u of ['M','ph','lam','amp','w','col','fronts','nodes'])U[u]=gl.getUniformLocation(pr,u);
+  const v=new Float32Array((N+1)**2*2),ix=new Uint16Array(N*N*6);let i=0;
+  for(let r=0;r<=N;r++)for(let s=0;s<=N;s++){v[i++]=-L+2*L*s/N;v[i++]=-L+2*L*r/N;}
+  i=0;for(let r=0;r<N;r++)for(let s=0;s<N;s++){const a=r*(N+1)+s,b=a+N+1;ix.set([a,a+1,b,a+1,b+1,b],i);i+=6;}
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,v,gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,ix,gl.STATIC_DRAW);
+  const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  gl.enable(gl.DEPTH_TEST);gl.enable(gl.SCISSOR_TEST);gl.clearColor(.933,.945,.957,1);
+}
+
+/* ---------- カメラ(x右・y奥・z上の右手系) ---------- */
+function camera(W,H){
+  const a=S.az*Math.PI/180,e=S.el*Math.PI/180,D=42,asp=W/H;
+  const back=[Math.cos(e)*Math.sin(a),-Math.cos(e)*Math.cos(a),Math.sin(e)];
+  const r=[Math.cos(a),Math.sin(a),0],f=back.map(v=>-v);
+  const u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];
+  const F=3.7*S.zoom*Math.min(1,asp/1.25),n=5,fr=90,A=(fr+n)/(fr-n),B=-2*fr*n/(fr-n);
+  const M=[];for(let i=0;i<3;i++)M.push(F/asp*r[i],F*u[i],A*f[i],f[i]);
+  M.push(0,0,A*D+B,D);
+  const proj=(x,y,z)=>{const w=M[3]*x+M[7]*y+M[11]*z+D;
+    return[(1+(M[0]*x+M[4]*y+M[8]*z)/w)*W/2,(1-(M[1]*x+M[5]*y+M[9]*z)/w)*H/2];};
+  return{M:new Float32Array(M),proj};
+}
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
+
+function drawView(k,X,Y,W,H,dpr,title){
+  const cam=camera(W,H);
+  if(gl){
+    const b=[X*dpr,glc.height-(Y+H)*dpr,W*dpr,H*dpr].map(Math.round);
+    gl.viewport(...b);gl.scissor(...b);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.uniformMatrix4fv(U.M,false,cam.M);gl.uniform1f(U.ph,S.phase%1);gl.uniform1f(U.lam,S.lam);gl.uniform1f(U.amp,S.amp);
+    gl.uniform2f(U.w,k!==1?1:0,k!==0?1:0);gl.uniform3fv(U.col,rgb(COL[k]));
+    gl.uniform1i(U.fronts,S.fronts);gl.uniform1i(U.nodes,S.nodes);
+    gl.drawElements(gl.TRIANGLES,N*N*6,gl.UNSIGNED_SHORT,0);
+  }
+  o.save();o.beginPath();o.rect(X,Y,W,H);o.clip();o.translate(X,Y);
+  const P=cam.proj, small=W<420, fs=small?13:16;
+  o.font=`700 ${fs}px "Hiragino Sans","Noto Sans JP",Meiryo,sans-serif`;o.textAlign='center';o.textBaseline='middle';
+  const text=(s,x,y,c)=>{o.lineWidth=4;o.lineJoin='round';o.strokeStyle='#eef1f4';o.strokeText(s,x,y);o.fillStyle=c;o.fillText(s,x,y);};
+  const arrow=(p,q,c,w)=>{const a=P(...p),b=P(...q),d=Math.hypot(b[0]-a[0],b[1]-a[1]);if(d<6)return false;
+    const t=Math.atan2(b[1]-a[1],b[0]-a[0]),s=5+w*2.2;
+    o.strokeStyle=o.fillStyle=c;o.lineWidth=w;o.beginPath();o.moveTo(...a);o.lineTo(b[0]-s*.7*Math.cos(t),b[1]-s*.7*Math.sin(t));o.stroke();
+    o.beginPath();o.moveTo(...b);o.lineTo(b[0]-s*Math.cos(t-.42),b[1]-s*Math.sin(t-.42));o.lineTo(b[0]-s*Math.cos(t+.42),b[1]-s*Math.sin(t+.42));o.fill();return true;};
+  const ink='#1d2733';
+  if(arrow([L,0,0],[L+1.8,0,0],ink,2))text('x',...P(L+2.4,0,0),ink);
+  if(arrow([0,L,0],[0,L+1.8,0],ink,2))text('y',...P(0,L+2.4,0),ink);
+  if(arrow([0,0,0],[0,0,3.6],ink,1.5))text('z',...P(0,0,4.1),ink);
+  // 進行方向
+  if(k!==1&&arrow([-2,-L-1.2,0],[2,-L-1.2,0],COL[0],4))text('波A',...P(-3.2,-L-1.4,0),COL[0]);
+  if(k!==0&&arrow([L+1.2,-3.4,0],[L+1.2,-7.4,0],COL[1],4))text('波B',...P(L+1.4,-2.5,0),COL[1]);
+  // 観測点
+  const z=zOf(k,S.px,S.py),g=P(S.px,S.py,0),t=P(S.px,S.py,z);
+  o.strokeStyle=ink;o.lineWidth=2;o.beginPath();o.moveTo(...g);o.lineTo(...t);o.stroke();
+  o.fillStyle='#fff';o.beginPath();o.arc(...t,small?4:6,0,TAU);o.fill();o.stroke();
+  text('P',t[0]+15,t[1]-9,ink);
+  if(title)text(NAME[k],W/2,H-(small?14:22),COL[k]);
+  o.restore();
+}
+
+function fit(c,w,h,d){const W=Math.round(w*d),H=Math.round(h*d);if(c.width!==W||c.height!==H){c.width=W;c.height=H;}}
+function draw(){
+  const W=stage.clientWidth,H=stage.clientHeight,d=Math.min(devicePixelRatio||1,2);
+  fit(glc,W,H,d);fit(ov,W,H,d);o.setTransform(d,0,0,d,0,0);o.clearRect(0,0,W,H);
+  if(S.mode<3)drawView(S.mode,0,0,W,H,d,false);
+  else if(W>H*.9){ // 上段にA・B、下段に合成波
+    const h=H*.46;drawView(0,0,0,W/2,h,d,true);drawView(1,W/2,0,W/2,h,d,true);drawView(2,0,h,W,H-h,d,true);
+  }else for(let k=0;k<3;k++)drawView(k,0,k*H/3,W,H/3,d,true);
+  const T=period();
+  $('clock').textContent=`t = ${(S.phase*T).toFixed(2)} s(${S.phase.toFixed(2)} T)`;
+  const f=v=>{const s=Math.abs(v).toFixed(2);return(v<0&&+s?'−':'')+s;};
+  $('vals').innerHTML=[0,1,2].map(k=>`<span class="${'abs'[k]}">${NAME[k]} ${f(zOf(k,S.px,S.py))}</span>`).join(' ')+' cm';
+  graph(d);
+}
+function graph(d){
+  const c=$('graph'),W=c.clientWidth,H=c.clientHeight,g=c.getContext('2d');fit(c,W,H,d);
+  g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,W,H);
+  const l=30,r=W-22,m=H/2,top=16,span=3,p0=Math.max(0,S.phase-2),X=p=>l+(p-p0)/span*(r-l),Y=z=>m-z/(2*S.amp)*(m-top);
+  g.font='12px sans-serif';g.lineWidth=1;g.fillStyle='#5a6675';g.textBaseline='middle';g.textAlign='right';
+  for(const [v,s] of [[2,'2A'],[1,'A'],[0,'0'],[-1,'−A'],[-2,'−2A']]){
+    g.strokeStyle=v?'#e3e7ec':'#1d2733';g.beginPath();g.moveTo(l,Y(v*S.amp));g.lineTo(r,Y(v*S.amp));g.stroke();g.fillText(s,l-4,Y(v*S.amp));}
+  g.textAlign='center';
+  for(let i=Math.ceil(p0-1e-9);i<=p0+span+1e-9;i++){g.strokeStyle='#d5dbe2';g.beginPath();g.moveTo(X(i),top);g.lineTo(X(i),H-top);g.stroke();
+    if(i)g.fillText(i===1?'T':i+'T',X(i),H-7);}
+  g.fillText('t',r+12,m);g.fillText('z',l,6);
+  const curve=(k,a,b,al)=>{g.globalAlpha=al;g.strokeStyle=COL[k];g.lineWidth=k===2?3:2;g.setLineDash(k===1?[6,4]:[]);g.beginPath();
+    for(let i=0;i<=180;i++){const p=a+(b-a)*i/180;g.lineTo(X(p),Y(zOf(k,S.px,S.py,p)));}g.stroke();g.setLineDash([]);g.globalAlpha=1;};
+  for(const k of [2,0,1]){curve(k,S.phase,p0+span,.18);if(S.phase>p0)curve(k,p0,S.phase,1);}
+  g.strokeStyle='#1d2733';g.lineWidth=1;g.beginPath();g.moveTo(X(S.phase),top);g.lineTo(X(S.phase),H-top);g.stroke();
+  for(const k of [2,0,1]){g.fillStyle=COL[k];g.beginPath();g.arc(X(S.phase),Y(zOf(k,S.px,S.py)),k===2?5:3.5,0,TAU);g.fill();}
+}
+
+/* ---------- 操作 ---------- */
+let queued=false,last=0;
+function redraw(){if(!queued){queued=true;requestAnimationFrame(frame);}}
+function frame(now){queued=false;
+  if(S.playing){if(last)S.phase+=Math.min((now-last)/1000,.1)/period();last=now;}else last=0;
+  draw();if(S.playing)redraw();}
+function setPlay(p){S.playing=p;last=0;$('play').textContent=p?'❚❚ 一時停止':'▶ 再生';redraw();}
+$('play').onclick=()=>setPlay(!S.playing);
+$('reset').onclick=()=>{S.phase=0;setPlay(false);};
+const step=n=>{S.phase=Math.max(0,(Math.round(S.phase*8)+n)/8);setPlay(false);};
+$('back').onclick=()=>step(-1);$('fwd').onclick=()=>step(1);
+function sync(){
+  document.querySelectorAll('#modes button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.m===S.mode));
+  $('nodes').disabled=S.mode<2;
+  for(const id of ['lam','amp','vel','px','py'])$(id).parentNode.querySelector('output').textContent=S[id].toFixed(1).replace('-','−')+(id==='vel'?' cm/s':' cm');
+  $('period').textContent=`周期 T = λ/v = ${period().toFixed(2)} s`;redraw();
+}
+document.querySelectorAll('#modes button').forEach(b=>b.onclick=()=>{S.mode=+b.dataset.m;sync();});
+document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>{[S.az,S.el]=b.dataset.v.split(',').map(Number);S.zoom=1;redraw();});
+for(const id of ['lam','amp','vel','px','py']){$(id).oninput=e=>{S[id]=+e.target.value;sync();};S[id]=+$(id).value;}
+for(const id of ['fronts','nodes']){$(id).onchange=e=>{S[id]=e.target.checked;redraw();};S[id]=$(id).checked;}
+const pts=new Map();
+stage.onpointerdown=e=>{pts.set(e.pointerId,[e.clientX,e.clientY]);stage.setPointerCapture(e.pointerId);};
+stage.onpointermove=e=>{const p=pts.get(e.pointerId);if(!p)return;
+  const zoomTo=f=>S.zoom=Math.min(3,Math.max(.5,S.zoom*f));
+  if(pts.size===1){S.az-=(e.clientX-p[0])*.4;S.el=Math.min(89.9,Math.max(0,S.el+(e.clientY-p[1])*.4));}
+  else{const q=[...pts].find(([id])=>id!==e.pointerId)[1];
+    zoomTo(Math.hypot(e.clientX-q[0],e.clientY-q[1])/Math.max(1,Math.hypot(p[0]-q[0],p[1]-q[1])));}
+  pts.set(e.pointerId,[e.clientX,e.clientY]);redraw();};
+stage.onpointerup=stage.onpointercancel=e=>pts.delete(e.pointerId);
+stage.addEventListener('wheel',e=>{e.preventDefault();S.zoom=Math.min(3,Math.max(.5,S.zoom*Math.exp(-e.deltaY*.001)));redraw();},{passive:false});
+addEventListener('keydown',e=>{if(e.code==='Space'&&!/BUTTON|INPUT/.test(e.target.tagName)){e.preventDefault();setPlay(!S.playing);}});
+new ResizeObserver(redraw).observe(stage);
+sync();
+</script>
+</body>
+</html>
